@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "VaultConfig": {
+      "title": "VaultConfig",
+      "description": "End-to-end encryption key metadata (salt, verification ciphertext, fingerprint) for a patient's healthcare vault. Plaintext keys and passphrases are never stored.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this vault configuration."
+        },
+        "keyAlgorithm": {
+          "type": "string",
+          "enum": ["AES-256-GCM"],
+          "description": "Symmetric cipher used for client-side E2EE."
+        },
+        "kdfAlgorithm": {
+          "type": "string",
+          "enum": ["PBKDF2WithHmacSHA256"],
+          "description": "Key derivation function used for passphrase-protected vaults."
+        },
+        "saltBase64": {
+          "type": "string",
+          "description": "Base64-encoded random 16-byte salt."
+        },
+        "verifierCiphertext": {
+          "type": "string",
+          "description": "AES-256-GCM encrypted verification token used to validate vault unlock."
+        },
+        "verifierIv": {
+          "type": "string",
+          "description": "Base64-encoded 12-byte GCM initialization vector for verifierCiphertext."
+        },
+        "keyFingerprint": {
+          "type": "string",
+          "description": "Short SHA-256 fingerprint of the active vault key for visual confirmation."
+        },
+        "passphraseProtected": {
+          "type": "boolean",
+          "description": "Whether the vault key is locked behind a user-chosen recovery passphrase."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "keyAlgorithm",
+        "kdfAlgorithm",
+        "saltBase64",
+        "verifierCiphertext",
+        "verifierIv",
+        "keyFingerprint",
+        "passphraseProtected",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EncryptedHealthRecord": {
+      "title": "EncryptedHealthRecord",
+      "description": "An end-to-end encrypted healthcare record (lab test, prescription, diagnostic report, imaging, vaccination) with non-PHI timeline metadata for fast chronological sorting.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this health record."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "LAB_TEST",
+            "PRESCRIPTION",
+            "DIAGNOSTIC_REPORT",
+            "IMAGING",
+            "VACCINATION",
+            "OTHER"
+          ],
+          "description": "Clinical record category for timeline filtering."
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "MANUAL",
+            "WHATSAPP",
+            "GMAIL",
+            "FILES",
+            "GALLERY",
+            "OTHER_APP"
+          ],
+          "description": "Origin source from which the record was imported or entered."
+        },
+        "recordDateMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the clinical report or test date for multi-year timeline sorting."
+        },
+        "encryptedPayload": {
+          "type": "string",
+          "description": "Base64 AES-256-GCM ciphertext containing all sensitive patient health details (title, provider, facility, summary, notes, biomarkers, tags, attachment metadata)."
+        },
+        "iv": {
+          "type": "string",
+          "description": "Base64-encoded 12-byte GCM initialization vector."
+        },
+        "keyVersion": {
+          "type": "integer",
+          "description": "Encryption key version number."
+        },
+        "hasAttachment": {
+          "type": "boolean",
+          "description": "Whether an encrypted file attachment (PDF or image) is linked to this record."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the patient pinned this record for quick access."
+        },
+        "attachmentSha256": {
+          "type": "string",
+          "description": "Optional SHA-256 checksum of the attached file."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "category",
+        "source",
+        "recordDateMillis",
+        "encryptedPayload",
+        "iv",
+        "keyVersion",
+        "hasAttachment",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ImportSource": {
+      "title": "ImportSource",
+      "description": "Tracks user-authorized external import sources (WhatsApp documents, Gmail attachments, local files, or cross-app shares) and sync counts.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this source connection."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["WHATSAPP", "GMAIL", "FILES", "OTHER_APP"],
+          "description": "Connected external source category."
+        },
+        "label": {
+          "type": "string",
+          "description": "Display label of the authorized source folder or connector."
+        },
+        "permissionGranted": {
+          "type": "boolean",
+          "description": "Whether the user explicitly granted permission to fetch from this source."
+        },
+        "recordsImportedCount": {
+          "type": "integer",
+          "description": "Total number of records imported from this source."
+        },
+        "lastSyncedAtMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the last user-initiated import scan."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "sourceType",
+        "label",
+        "permissionGranted",
+        "recordsImportedCount",
+        "lastSyncedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/vaultConfig/{configId}": {
+      "schema": { "$ref": "#/entities/VaultConfig" },
+      "description": "Per-user zero-knowledge E2EE vault configuration metadata."
+    },
+    "/users/{userId}/records/{recordId}": {
+      "schema": { "$ref": "#/entities/EncryptedHealthRecord" },
+      "description": "Per-user end-to-end encrypted healthcare records sorted chronologically."
+    },
+    "/users/{userId}/importSources/{sourceId}": {
+      "schema": { "$ref": "#/entities/ImportSource" },
+      "description": "Per-user authorized external report import sources and timeline fetch logs."
+    }
+  }
+}

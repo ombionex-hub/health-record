@@ -1,0 +1,189 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened security primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRecordCategory(cat) {
+      return cat in ['LAB_TEST', 'PRESCRIPTION', 'DIAGNOSTIC_REPORT', 'IMAGING', 'VACCINATION', 'OTHER'];
+    }
+
+    function isValidRecordSource(src) {
+      return src in ['MANUAL', 'WHATSAPP', 'GMAIL', 'FILES', 'GALLERY', 'OTHER_APP'];
+    }
+
+    function isValidImportSourceType(src) {
+      return src in ['WHATSAPP', 'GMAIL', 'FILES', 'OTHER_APP'];
+    }
+
+    // Validation helper for VaultConfig (Zero-Knowledge E2EE metadata)
+    function isValidVaultConfig(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.keyAlgorithm is string && data.keyAlgorithm == 'AES-256-GCM' &&
+             data.kdfAlgorithm is string && data.kdfAlgorithm == 'PBKDF2WithHmacSHA256' &&
+             data.saltBase64 is string && data.saltBase64.size() >= 16 && data.saltBase64.size() <= 128 &&
+             data.verifierCiphertext is string && data.verifierCiphertext.size() >= 16 && data.verifierCiphertext.size() <= 512 &&
+             data.verifierIv is string && data.verifierIv.size() >= 12 && data.verifierIv.size() <= 64 &&
+             data.keyFingerprint is string && data.keyFingerprint.size() >= 8 && data.keyFingerprint.size() <= 64 &&
+             data.passphraseProtected is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Validation helper for EncryptedHealthRecord
+    function isValidHealthRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.category is string && isValidRecordCategory(data.category) &&
+             data.source is string && isValidRecordSource(data.source) &&
+             data.recordDateMillis is int && data.recordDateMillis >= 0 && data.recordDateMillis <= 4102444800000 &&
+             data.encryptedPayload is string && data.encryptedPayload.size() >= 16 && data.encryptedPayload.size() <= 65536 &&
+             data.iv is string && data.iv.size() >= 12 && data.iv.size() <= 64 &&
+             data.keyVersion is int && data.keyVersion >= 1 && data.keyVersion <= 100 &&
+             data.hasAttachment is bool &&
+             data.pinned is bool &&
+             (!('attachmentSha256' in data) || (data.attachmentSha256 is string && data.attachmentSha256.size() >= 16 && data.attachmentSha256.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Validation helper for ImportSource
+    function isValidImportSource(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.sourceType is string && isValidImportSourceType(data.sourceType) &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+             data.permissionGranted is bool &&
+             data.recordsImportedCount is int && data.recordsImportedCount >= 0 && data.recordsImportedCount <= 100000 &&
+             data.lastSyncedAtMillis is int && data.lastSyncedAtMillis >= 0 && data.lastSyncedAtMillis <= 4102444800000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Per-user E2EE vault configuration
+    match /users/{userId}/vaultConfig/{configId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(configId);
+      allow delete: if isOwner(userId) && isValidId(configId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'keyAlgorithm', 'kdfAlgorithm', 'saltBase64',
+                         'verifierCiphertext', 'verifierIv', 'keyFingerprint',
+                         'passphraseProtected', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'keyAlgorithm', 'kdfAlgorithm', 'saltBase64',
+                         'verifierCiphertext', 'verifierIv', 'keyFingerprint',
+                         'passphraseProtected', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidVaultConfig(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(configId) &&
+                       isValidVaultConfig(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'saltBase64', 'verifierCiphertext', 'verifierIv',
+                         'keyFingerprint', 'passphraseProtected', 'updatedAt'
+                       ]);
+    }
+
+    // Per-user encrypted healthcare records
+    match /users/{userId}/records/{recordId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(recordId);
+      allow delete: if isOwner(userId) && isValidId(recordId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(recordId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'category', 'source', 'recordDateMillis',
+                         'encryptedPayload', 'iv', 'keyVersion',
+                         'hasAttachment', 'pinned', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'category', 'source', 'recordDateMillis',
+                         'encryptedPayload', 'iv', 'keyVersion',
+                         'hasAttachment', 'pinned', 'attachmentSha256',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidHealthRecord(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(recordId) &&
+                       isValidHealthRecord(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Toggle pin state
+                         incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt']) ||
+                         // Action 2: Edit record metadata / re-encrypt payload
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'category', 'source', 'recordDateMillis', 'encryptedPayload',
+                           'iv', 'keyVersion', 'hasAttachment', 'pinned',
+                           'attachmentSha256', 'updatedAt'
+                         ])
+                       );
+    }
+
+    // Per-user authorized external import sources
+    match /users/{userId}/importSources/{sourceId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(sourceId);
+      allow delete: if isOwner(userId) && isValidId(sourceId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(sourceId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'sourceType', 'label', 'permissionGranted',
+                         'recordsImportedCount', 'lastSyncedAtMillis',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'sourceType', 'label', 'permissionGranted',
+                         'recordsImportedCount', 'lastSyncedAtMillis',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidImportSource(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(sourceId) &&
+                       isValidImportSource(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'label', 'permissionGranted', 'recordsImportedCount',
+                         'lastSyncedAtMillis', 'updatedAt'
+                       ]);
+    }
+  }
+}

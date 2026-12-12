@@ -1,0 +1,6 @@
+{
+  "name": "CareVault",
+  "description": "End-to-end encrypted healthcare record vault with offline access, timeline sorting, cross-app report imports, and easy sharing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
